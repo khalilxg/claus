@@ -83,9 +83,13 @@ fi
 
 # ---------------------------------------------------------------------------
 g "4/8 Applying the Morched edition"
+if [ -d packages/Morched/Platform/src ]; then
+  echo "Morched edition already here, keeping it (the repo is the source of truth)."
+else
 sed -n '/^__MORCHED_ZIP_BELOW__$/,$p' "$0" | tail -n +2 | base64 -d > "$STACK/morched.zip"
 unzip -oq "$STACK/morched.zip" -d "$ROOT"
 rm -f "$STACK/morched.zip"
+fi
 # Bagisto's own CI workflows need their secrets and would fail in your repo: keep only ours.
 if [ -d .github/workflows ]; then
   find .github/workflows -type f ! -name 'docker.yml' -delete
@@ -273,17 +277,22 @@ t "shop: 'Coming soon' before payment (503)" sh -c "test \"\$(curl -s -o /dev/nu
 setlicense "now()->addDays(30)" >>"$LOG" 2>&1 || true; sleep 11
 t "shop: live after license (200)"  sh -c "test \"\$(curl -s -o /dev/null -w '%{http_code}' 'http://localhost:8081/?morched_refresh=1')\" = 200"
 t "shop: yellow Clone Me banner"    sh -c "curl -s http://localhost:8081/ | grep -q 'CLONE ME'"
-t "shop: no Webkul copyright"       sh -c "! curl -s http://localhost:8081/ | grep -qi 'webkul software'"
+t "shop: banner does not cover mobile menu" sh -c "curl -s http://localhost:8081/ | grep -o '<div id=\"morched-clone-banner\"[^>]*>' | grep -qv -E 'z-index|position'"
+t "shop: no Webkul copyright"      sh -c "! curl -s http://localhost:8081/ | grep -qi 'webkul software'"
 setlicense "now()->subDay()" >>"$LOG" 2>&1 || true; sleep 11
 t "shop: 'Paused' after expiry (503)" sh -c "curl -s 'http://localhost:8081/?morched_refresh=1' | grep -q 'Paused'"
 setlicense "now()->addDays(30)" >>"$LOG" 2>&1 || true; sleep 11; curl -s -o /dev/null 'http://localhost:8081/?morched_refresh=1'
 t "shop: admin login page"          test "$(code http://localhost:8081/admin/login)" = 200
 
 # ---------------------------------------------------------------------------
+if ! git rev-parse -q --verify HEAD >/dev/null 2>&1; then
 git add -A >>"$LOG" 2>&1
 git -c user.name="${GIT_AUTHOR_NAME:-morched}" -c user.email="${GIT_AUTHOR_EMAIL:-dev@morched.tn}" commit -qm "ltd.morched.tn: Bagisto + Morched edition" >>"$LOG" 2>&1 || true
 git branch -M main >>"$LOG" 2>&1 || true
 git branch -f test >>"$LOG" 2>&1 || true
+else
+echo "Git history already exists: nothing committed, branches left as they are."
+fi
 
 trap - ERR
 cat <<MSG
