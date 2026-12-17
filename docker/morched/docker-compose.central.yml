@@ -1,0 +1,93 @@
+# legal.morched.tn on Coolify ("Docker Compose" resource). Web + queue worker + scheduler + MySQL.
+# Set the variables from .env.morched.example in Coolify's Environment Variables tab.
+services:
+  web:
+    image: morched/ltd-shop:${MORCHED_IMAGE_TAG:-latest}
+    environment: &env
+      MORCHED_MODE: central
+      MORCHED_ROLE: web
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_KEY: ${APP_KEY}
+      APP_URL: ${APP_URL:-https://legal.morched.tn}
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: morched_central
+      DB_USERNAME: morched
+      DB_PASSWORD: ${DB_PASSWORD}
+      QUEUE_CONNECTION: database
+      MORCHED_TENANT_DB_HOST: mysql
+      MORCHED_TENANT_DB_HOST_FOR_SHOPS: ${MORCHED_TENANT_DB_HOST_FOR_SHOPS}
+      MORCHED_TENANT_DB_ADMIN_USERNAME: root
+      MORCHED_TENANT_DB_ADMIN_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MORCHED_BRAND_NAME: ${MORCHED_BRAND_NAME:-ltd.morched.tn}
+      MORCHED_LOGO_URL: ${MORCHED_LOGO_URL}
+      MORCHED_BASE_DOMAIN: ${MORCHED_BASE_DOMAIN:-ltd.morched.tn}
+      MORCHED_CENTRAL_URL: ${MORCHED_CENTRAL_URL:-https://legal.morched.tn}
+      FLOUCI_PUBLIC_KEY: ${FLOUCI_PUBLIC_KEY}
+      FLOUCI_PRIVATE_KEY: ${FLOUCI_PRIVATE_KEY}
+      COOLIFY_URL: ${COOLIFY_URL}
+      COOLIFY_API_TOKEN: ${COOLIFY_API_TOKEN}
+      COOLIFY_PROJECT_UUID: ${COOLIFY_PROJECT_UUID}
+      COOLIFY_SERVER_UUID: ${COOLIFY_SERVER_UUID}
+      COOLIFY_ENVIRONMENT_NAME: ${COOLIFY_ENVIRONMENT_NAME:-production}
+      MORCHED_TENANT_IMAGE: ${MORCHED_TENANT_IMAGE:-morched/ltd-shop}
+      MORCHED_TENANT_IMAGE_TAG: ${MORCHED_IMAGE_TAG:-latest}
+      ANYTHINGLLM_URL: ${ANYTHINGLLM_URL}
+      ANYTHINGLLM_PUBLIC_URL: ${ANYTHINGLLM_PUBLIC_URL}
+      ANYTHINGLLM_API_KEY: ${ANYTHINGLLM_API_KEY}
+      MAIL_MAILER: ${MAIL_MAILER:-smtp}
+      MAIL_HOST: ${MAIL_HOST}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME}
+      MAIL_PASSWORD: ${MAIL_PASSWORD}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-no-reply@morched.tn}
+    volumes:
+      - central-storage:/var/www/html/storage
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  worker:
+    image: morched/ltd-shop:${MORCHED_IMAGE_TAG:-latest}
+    command: ["php", "/var/www/html/artisan", "queue:work", "--tries=3", "--backoff=30", "--timeout=600"]
+    environment:
+      <<: *env
+      MORCHED_ROLE: worker
+    volumes:
+      - central-storage:/var/www/html/storage
+    depends_on: [web]
+
+  scheduler:
+    image: morched/ltd-shop:${MORCHED_IMAGE_TAG:-latest}
+    command: ["php", "/var/www/html/artisan", "schedule:work"]
+    environment:
+      <<: *env
+      MORCHED_ROLE: scheduler
+    volumes:
+      - central-storage:/var/www/html/storage
+    depends_on: [web]
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: morched_central
+      MYSQL_USER: morched
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    # Shops run as separate Coolify apps and must reach this MySQL.
+    # Publish it, set MORCHED_TENANT_DB_HOST_FOR_SHOPS to this server's private IP,
+    # and allow port 3306 only from your server/Docker networks in the firewall.
+    ports:
+      - "${MYSQL_PUBLISH:-3306}:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      retries: 20
+
+volumes:
+  central-storage:
+  mysql-data:
